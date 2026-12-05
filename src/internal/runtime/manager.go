@@ -663,28 +663,45 @@ func isWindowsInteropPath(p string) bool {
 }
 
 // ToWSLPath converts a Windows host path to its WSL2 mount path.
+// Windows path syntax is parsed independently of GOOS so tests and
+// cross-compiled tooling behave the same on Linux, macOS, and Windows.
 func ToWSLPath(hostPath string) (string, error) {
 	if strings.ContainsAny(hostPath, "\x00\r\n") {
 		return "", fmt.Errorf("无法把 %q 映射为 WSL 路径: 路径包含控制字符", hostPath)
 	}
-	cleaned := filepath.Clean(hostPath)
+	normalized := strings.ReplaceAll(hostPath, "/", `\`)
 	for _, prefix := range []string{`\\wsl.localhost\`, `\\wsl$\`} {
-		if strings.HasPrefix(cleaned, prefix) {
-			rest := strings.TrimPrefix(cleaned, prefix)
+		if strings.HasPrefix(normalized, prefix) {
+			rest := strings.TrimPrefix(normalized, prefix)
 			parts := strings.SplitN(rest, `\`, 2)
-			if len(parts) != 2 {
+			if len(parts) != 2 || strings.Trim(parts[1], `\`) == "" {
 				return "", fmt.Errorf("无法映射 WSL 路径 %q", hostPath)
 			}
-			return "/" + filepath.ToSlash(parts[1]), nil
+			return slashClean("/" + strings.ReplaceAll(parts[1], `\`, "/")), nil
 		}
 	}
-	volume := filepath.VolumeName(cleaned)
-	if len(volume) == 2 && volume[1] == ':' {
-		rest := strings.TrimPrefix(cleaned[len(volume):], `\`)
-		return "/mnt/" + strings.ToLower(volume[:1]) + "/" + filepath.ToSlash(rest), nil
+	if len(normalized) >= 2 && normalized[1] == ':' && isDriveLetter(normalized[0]) {
+		rest := ""
+		if len(normalized) > 2 {
+			rest = strings.TrimPrefix(normalized[2:], `\`)
+		}
+		return slashClean("/mnt/" + strings.ToLower(string(normalized[0])) + "/" + strings.ReplaceAll(rest, `\`, "/")), nil
 	}
-	if strings.HasPrefix(cleaned, "/") {
-		return cleaned, nil
+	if strings.HasPrefix(hostPath, "/") {
+		// Use slash-oriented Clean so a Unix path stays stable on Windows.
+		return slashClean(hostPath), nil
 	}
 	return "", fmt.Errorf("无法把 %q 映射为 WSL 路径", hostPath)
+}
+
+func isDriveLetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func slashClean(p string) string {
+	cleaned := path.Clean(p)
+	if !strings.HasPrefix(cleaned, "/") {
+		return "/" + cleaned
+	}
+	return cleaned
 }

@@ -148,12 +148,40 @@ func TestWSLDataRoot(t *testing.T) {
 }
 
 func TestToWSLPathRejectsControlCharacters(t *testing.T) {
-	if _, err := ToWSLPath("\\\\wsl.localhost\\Ubuntu-24.04\\home\\dev\nhxxwork"); err == nil {
+	if _, err := ToWSLPath(`\\wsl.localhost\Ubuntu-24.04\home\dev
+hxxwork`); err == nil {
 		t.Fatal("expected error for a path containing a newline")
 	}
-	got, err := ToWSLPath("\\\\wsl.localhost\\Ubuntu-24.04\\home\\dev\\hxxwork")
-	if err != nil || got != "/home/dev/hxxwork" {
-		t.Fatalf("ToWSLPath = %q, %v", got, err)
+}
+
+func TestToWSLPath(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{`\\wsl.localhost\Ubuntu-24.04\home\dev\hxxwork`, "/home/dev/hxxwork", false},
+		{`//wsl.localhost/Ubuntu-24.04/home/dev/hxxwork`, "/home/dev/hxxwork", false},
+		{`\\wsl$\Ubuntu-24.04\home\dev\hxxwork`, "/home/dev/hxxwork", false},
+		{`C:\Users\dev\hxxwork`, "/mnt/c/Users/dev/hxxwork", false},
+		{`c:/Users/dev/hxxwork`, "/mnt/c/Users/dev/hxxwork", false},
+		{`C:\Users\dev\hxxwork\..\kit`, "/mnt/c/Users/dev/kit", false},
+		{`/home/dev/hxxwork`, "/home/dev/hxxwork", false},
+		{`\\wsl.localhost\Ubuntu-24.04`, "", true},
+		{`relative\path`, "", true},
+		{"", "", true},
+	}
+	for _, test := range cases {
+		got, err := ToWSLPath(test.in)
+		if test.wantErr {
+			if err == nil {
+				t.Errorf("ToWSLPath(%q) = %q, want error", test.in, got)
+			}
+			continue
+		}
+		if err != nil || got != test.want {
+			t.Errorf("ToWSLPath(%q) = %q, %v, want %q", test.in, got, err, test.want)
+		}
 	}
 }
 
